@@ -26,7 +26,8 @@ def main(working_dir: str,
          corners_path: str = None,
          check: bool = False,
          camera_name: str = "MyCamera",
-         square_size: float = 1):
+         square_size: float = 1,
+         fov_radius: int = 0):
 
     """
     :param chessboard_size_row: Number of INNER corners per a chessboard on a row \n

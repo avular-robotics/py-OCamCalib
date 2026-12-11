@@ -71,6 +71,45 @@ def get_incident_angle(world_points: np.array):
     return np.arccos(world_points[:, 2])
 
 
+def smallest_positive_roots(taylor_coefficient: np.ndarray, z_scaled: np.ndarray) -> np.ndarray:
+    """
+    Per point i, the smallest positive real root rho of
+    a0 + (a1 - z_scaled[i]) rho + a2 rho^2 + ... (NaN when there is none).
+
+    The same as calling ``np.roots`` point by point (the same companion matrices and eigenvalue
+    routine), but in one batched call, which makes ``world2cam`` and so the bundle adjustment
+    many times faster.
+    """
+    coefficients = np.asarray(taylor_coefficient, dtype=float)[::-1]
+    z_scaled = np.asarray(z_scaled, dtype=float)
+    if coefficients[0] == 0 or coefficients[-1] == 0 or coefficients.size < 2:
+        # np.roots strips leading and trailing zeros: keep its exact behaviour point by point.
+        rho = []
+        for z in z_scaled:
+            taylor_tmp = coefficients.copy()
+            taylor_tmp[-2] -= z
+            roots = np.roots(taylor_tmp)
+            roots = roots[(roots > 0) & (np.imag(roots) == 0)]
+            roots = np.array([float(np.real(e)) for e in roots])
+            rho.append(np.nan if roots.shape[0] == 0 else np.min(roots))
+        return np.array(rho)
+    degree = coefficients.size - 1
+    p = np.tile(coefficients, (z_scaled.size, 1))
+    p[:, -2] -= z_scaled
+    if degree == 1:
+        roots = (-p[:, 1] / p[:, 0])[:, None].astype(complex)
+    else:
+        companion = np.zeros((z_scaled.size, degree, degree))
+        companion[:, 1:, :-1] = np.eye(degree - 1)
+        companion[:, 0, :] = -p[:, 1:] / p[:, :1]
+        roots = np.linalg.eigvals(companion).astype(complex)
+    usable = (np.imag(roots) == 0) & (np.real(roots) > 0)
+    candidates = np.where(usable, np.real(roots), np.inf)
+    rho = candidates.min(axis=1)
+    rho[~np.isfinite(rho)] = np.nan
+    return rho
+
+
 class Camera:
     def __init__(self,
                  taylor_coefficient: Union[np.array, List] = None,
@@ -174,19 +213,7 @@ class Camera:
         world_radius = np.sqrt(world_points[:, 0] ** 2 + world_points[:, 1] ** 2)
         z_scaled = world_points[:, 2] / world_radius
 
-        rho = []
-        for i in range(nb_points):
-            taylor_tmp = self.taylor_coefficient[::-1].copy()
-            taylor_tmp[-2] -= z_scaled[i]
-            roots = np.roots(taylor_tmp)
-            roots = roots[(roots > 0) & (np.imag(roots) == 0)]
-            roots = np.array([float(np.real(e)) for e in roots])
-            if roots.shape[0] == 0:
-                rho.append(np.nan)
-            else:
-                rho.append(np.min(roots))
-
-        rho = np.array(rho)
+        rho = smallest_positive_roots(self.taylor_coefficient, z_scaled)
 
         # Get 2D points in image plane
         image_points_x = (world_points[:, 0] / world_radius) * rho

@@ -18,13 +18,13 @@
 """
 
 
-from typing import Union, List
+from typing import List, Optional, Tuple, Union
 import numpy as np
 from scipy.optimize import least_squares
 from pyocamcalib.modelling.camera import Camera
 
 
-def pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init):
+def pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init, fixed_center: bool = False):
     x0 = []
     for i in range(extrinsics_t_init.shape[0]):
         x0.extend(list(extrinsics_t_init[i].flatten()))
@@ -32,7 +32,8 @@ def pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init):
     #  As a first guess for the Stretch matrix, we used the identity matrix I
     x0.extend([1, 0, 0])
 
-    x0.extend(list(distortion_center_init))
+    if not fixed_center:
+        x0.extend(list(distortion_center_init))
 
     # Get rid of a1 coefficient which have to stay equal to 0
     ss = [taylor_coefficient_init[0], *taylor_coefficient_init[2:]]
@@ -41,18 +42,23 @@ def pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init):
     return x0
 
 
-def unpack(x, N: int):
+def unpack(x, N: int, fixed_center: Optional[Tuple[float, float]] = None):
     # Unpack flattened parameters to variables
     extrinsics_t = [np.array(x[i * 12: (i + 1) * 12]).reshape((3, 4)) for i in range(N)]
     stretch_matrix = np.array([[x[12 * N], x[12 * N + 1]],
                                [x[12 * N + 2], 1]])
+    if fixed_center is not None:
+        distortion_center = tuple(fixed_center)
+        taylor_coefficient = np.array([x[12 * N + 3], 0, *x[12 * N + 4:]])
+        return extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient
     distortion_center = (x[12 * N + 3], x[12 * N + 4])
     taylor_coefficient = np.array([x[12 * N + 5], 0, *x[12 * N + 6:]])
 
     return extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient
 
 
-def bundle_adjustment_error(x: Union[np.array, float], data: dict, valid: List[bool]):
+def bundle_adjustment_error(x: Union[np.array, float], data: dict, valid: List[bool],
+                            fixed_center: Optional[Tuple[float, float]] = None):
     """
     Function which computes the vector of residuals. The method jointly refines all the calibrations parameters.
 
@@ -78,7 +84,7 @@ def bundle_adjustment_error(x: Union[np.array, float], data: dict, valid: List[b
     """
 
     N = np.array(valid).sum()
-    extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient = unpack(x, N)
+    extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient = unpack(x, N, fixed_center)
     err_w_t = []
 
     counter = 0
@@ -100,9 +106,13 @@ def bundle_adjustment_error(x: Union[np.array, float], data: dict, valid: List[b
 
 
 def bundle_adjustement(data: dict, valid: List[bool], extrinsics_t_init, distortion_center_init,
-                       taylor_coefficient_init):
-
-    x0 = pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init)
+                       taylor_coefficient_init, fix_center: bool = False):
+    """
+    Jointly refine extrinsics, stretch matrix, distortion centre and Taylor coefficients.
+    With fix_center=True the distortion centre stays at distortion_center_init.
+    """
+    fixed_center = tuple(distortion_center_init) if fix_center else None
+    x0 = pack(extrinsics_t_init, distortion_center_init, taylor_coefficient_init, fix_center)
     N = np.array(valid).sum()
 
     result = least_squares(
@@ -112,9 +122,9 @@ def bundle_adjustement(data: dict, valid: List[bool], extrinsics_t_init, distort
         ftol=1e-4,
         xtol=1e-4,
         gtol=1e-4,
-        args=(data, valid)
+        args=(data, valid, fixed_center)
     )
 
-    extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient = unpack(result.x, N)
+    extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient = unpack(result.x, N, fixed_center)
 
     return extrinsics_t, stretch_matrix, distortion_center, taylor_coefficient

@@ -33,6 +33,86 @@ source env/bin/activate
 pip install -r requirements.txt
 ```
 
+`requirements.txt` installs the package with the command-line tool and OpenCV with GUI support
+(needed for `--check`). Python 3.10 to 3.12.
+
+### As a library
+
+Installable from a git tag; choose the OpenCV variant with an extra (`headless` for servers and
+containers, `gui` for the interactive corner check), they install the same `cv2` module:
+
+```commandline
+pip install "pyocamcalib[headless] @ git+https://github.com/avular-robotics/py-OCamCalib.git@v0.2.0"
+```
+
+NumPy, SciPy and OpenCV are pinned (`pyproject.toml`). The extra `cli` adds what the
+command-line tool needs (typer, tqdm, loguru, matplotlib); the library imports none of them.
+
+## Library API
+
+Headless: no windows, no prompts, no logging setup, and no files written except by
+`CalibrationResult.save(folder)`.
+
+```python
+import cv2 as cv
+from pyocamcalib import calibrate, calibrate_images, detect_corners
+
+# Corners on one in-memory image (BGR or grey). Same detection as the command-line tool:
+# shrink to 520 px high, adaptive-threshold sweep, findChessboardCornersSB, cornerSubPix.
+detection = detect_corners(cv.imread("frame.png"), (8, 6))     # inner corners per row, per column
+if detection is not None:
+    detection.image_points      # Nx2, in the order calibrate() expects
+    detection.setting           # the threshold setting that found the board
+
+# Live use: try the setting that worked last, and only that one on frames that need a cheap look.
+detect_corners(frame, (8, 6), first_try=detection.setting, full_sweep=False)
+
+# Calibrate from in-memory detections.
+result = calibrate([d.image_points for d in detections], (8, 6), sensor_size=(1600, 1300),
+                   square_size=30.0, order=4, distortion_center=None)
+result.taylor_coefficient       # [a0, 0, a2, ..., aN]
+result.distortion_center        # (x, y)
+result.stretch_matrix           # [[c, d], [e, 1]]
+result.inverse_poly             # for Camera.world2cam_fast
+result.rms, result.rms_per_image, result.valid
+result.save("out_folder")       # writes out_folder/calibration.json only
+
+# Or both from image files or arrays.
+result, detections = calibrate_images(paths, (8, 6), square_size=30.0)
+```
+
+| Option | Meaning |
+|---|---|
+| `detect_corners(..., first_try=ThresholdSetting(block, bias))` | Tried before the sweep |
+| `detect_corners(..., full_sweep=False)` | Only `first_try` (or the first setting of the sweep) |
+| `detect_corners(..., subpix_window=5 \| "adaptive")` | `cornerSubPix` window; `"adaptive"` uses half the smallest corner distance (at least 5) |
+| `calibrate(..., order=N)` | Polynomial order of the Taylor model (default 4) |
+| `calibrate(..., distortion_center=(x, y))` | Keep the distortion centre fixed instead of estimating it |
+
+`CalibrationError` is raised when fewer than three images are usable.
+
+`rms` and `rms_per_image` are root-mean-square reprojection errors in pixels. The saved JSON
+also keeps the original keys `rms_overall`, `rms_mean_list` and `rms_std_list`, which are *mean*
+errors (and their standard deviation).
+
+### Changes in v0.2.0 (avular-robotics fork)
+
+- Library API above; `CalibrationEngine.detect_corners` uses the same `detect_corners`.
+- `detect_corners` resets OpenCV's random generator for every image:
+  `findChessboardCornersSB` is randomised, so before this a result depended on the images
+  processed before it in the same process. On `test_images/fish_1` the same 12 of 15 images are
+  found with the same corners; in one of them the symmetric board is now found in the other
+  orientation (the same corners in reverse order).
+- Fixed `Camera.world2cam` and `world2cam_fast`: they computed y from the already stretched x,
+  so they were not the inverse of `cam2world` and the bundle adjustment fitted that slightly
+  wrong model. On `fish_1` the result moves by less than 0.5 px in the centre and 0.01 px in
+  error.
+- The linear estimate solves in ρ / max ρ, so polynomial orders above 4 work (the pseudo-inverse
+  dropped the high powers before). A failed linear estimate (no usable image) raises a clear
+  error instead of continuing with `nan`.
+- Options for the polynomial order and a fixed distortion centre; per-image RMS in the result.
+- `pyproject.toml` with pinned NumPy/SciPy/OpenCV, tests in `tests/` (run `pytest`), CI.
+
 ## Example
 ./test_images contains images of chessboard pattern taken from three differences fisheye lens.
 You can use it to test the project.

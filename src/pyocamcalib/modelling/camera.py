@@ -192,9 +192,11 @@ class Camera:
         image_points_x = (world_points[:, 0] / world_radius) * rho
         image_points_y = (world_points[:, 1] / world_radius) * rho
 
-        # Get 2D points in image sensor
-        image_points_x = image_points_x * self.stretch_matrix[0, 0] + image_points_y * self.stretch_matrix[0, 1]
-        image_points_y = image_points_x * self.stretch_matrix[1, 0] + image_points_y
+        # Get 2D points in image sensor. Both from the ideal (u, v): computing y from the already
+        # stretched x made world2cam differ from the inverse of cam2world.
+        image_points_x, image_points_y = (
+            image_points_x * self.stretch_matrix[0, 0] + image_points_y * self.stretch_matrix[0, 1],
+            image_points_x * self.stretch_matrix[1, 0] + image_points_y)
 
         image_points_x += self.distortion_center[0]
         image_points_y += self.distortion_center[1]
@@ -261,9 +263,11 @@ class Camera:
         image_points_x = (world_points[:, 0] / perspective_radius) * rho
         image_points_y = (world_points[:, 1] / perspective_radius) * rho
 
-        # Get 2D points in image sensor
-        image_points_x = image_points_x * self.stretch_matrix[0, 0] + image_points_y * self.stretch_matrix[0, 1]
-        image_points_y = image_points_x * self.stretch_matrix[1, 0] + image_points_y
+        # Get 2D points in image sensor. Both from the ideal (u, v): computing y from the already
+        # stretched x made world2cam differ from the inverse of cam2world.
+        image_points_x, image_points_y = (
+            image_points_x * self.stretch_matrix[0, 0] + image_points_y * self.stretch_matrix[0, 1],
+            image_points_x * self.stretch_matrix[1, 0] + image_points_y)
 
         image_points_x += self.distortion_center[0]
         image_points_y += self.distortion_center[1]

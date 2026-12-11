@@ -64,7 +64,11 @@ def intrinsic_linear_estimate(image_points_t: np.array, world_points_t: np.array
                                      extrinsic_t[:, 2, 1][:, None] * world_points_t[:, :, 1])
 
     rho = np.sqrt(image_points_t_c[:, :, 0] ** 2 + image_points_t_c[:, :, 1] ** 2).flatten()
-    M_rho = np.power(rho.reshape((rho.shape[0], 1)), np.arange(taylor_order + 1).reshape((1, taylor_order + 1)))
+    # Solve in rho / rho_scale: with raw pixels the columns rho^0 … rho^N span up to 1e17 for N = 6,
+    # and the pseudo-inverse drops the high powers. The coefficients are scaled back below.
+    rho_scale = float(np.max(rho)) if np.max(rho) > 0 else 1.0
+    powers = np.arange(taylor_order + 1).reshape((1, taylor_order + 1))
+    M_rho = np.power(rho.reshape((rho.shape[0], 1)) / rho_scale, powers)
 
     # Delete second column of M-rho because coefficient a1 = 0
     M_rho = np.delete(M_rho, 1, 1)
@@ -87,7 +91,8 @@ def intrinsic_linear_estimate(image_points_t: np.array, world_points_t: np.array
 
     E = np.hstack((B.flatten(), D.flatten()))
     s = np.linalg.pinv(M) @ E
-    taylor_coefficient = [s[0], 0, *s[1:taylor_order]]
+    scaled = [s[0], *s[1:taylor_order]]
+    taylor_coefficient = [scaled[0], 0, *[c / rho_scale ** p for c, p in zip(scaled[1:], range(2, taylor_order + 1))]]
     t3_t = s[taylor_order:]
 
     extrinsic_t[:, 2, 3] = t3_t

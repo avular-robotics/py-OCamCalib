@@ -70,7 +70,8 @@ def independente_calibration(data: dict, distortion_center: Tuple[float, float] 
     return valid_pattern, extrinsics_t, taylor_coefficient_t, reprojection_error_t
 
 
-def get_taylor_linear(data: dict, valid: List[bool], extrinsics_t: np.array, distortion_center: Tuple[float, float]):
+def get_taylor_linear(data: dict, valid: List[bool], extrinsics_t: np.array, distortion_center: Tuple[float, float],
+                      taylor_order: int = 4):
     image_points_t = []
     world_points_t = []
     counter = 0
@@ -86,7 +87,7 @@ def get_taylor_linear(data: dict, valid: List[bool], extrinsics_t: np.array, dis
     extrinsic_t = np.array(extrinsics_t)
     taylor_coefficient, r_full = intrinsic_linear_estimate(image_points_t,
                                                            world_points_t,
-                                                           extrinsic_t, 4,
+                                                           extrinsic_t, taylor_order,
                                                            distortion_center=distortion_center)
 
     return taylor_coefficient, r_full
@@ -113,6 +114,9 @@ def get_first_linear_estimate(data: dict, img_size: Tuple[int, int], grid_size: 
                 d_center = (x, y)
                 valid, extrinsics_t, taylor_coefficient_t, reprojection_error_t = independente_calibration(data,
                                                                                                            distortion_center=d_center)
+                # Without any valid pattern for this centre there is nothing to average.
+                if not any(valid):
+                    continue
                 overall_rms = float(np.mean(reprojection_error_t))
                 if overall_rms < min_rms:
                     best_extrinsics_t = extrinsics_t

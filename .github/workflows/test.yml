@@ -1,0 +1,31 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: [self-hosted, small-linux]
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    container:
+      image: python:${{ matrix.python }}-slim
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install
+        run: python3 -m pip install --quiet -e ".[headless,cli,dev]"
+
+      # Includes a full calibration and the command-line tool on test_images/fish_1 (a few minutes).
+      - name: Tests
+        run: python3 -m pytest -v --durations=10

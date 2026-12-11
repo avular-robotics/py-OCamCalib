@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyocamcalib"
+version = "0.2.0"
+description = "Pure Python/Numpy implementation of Scaramuzza's OCamCalib toolbox, usable as a headless library"
+readme = "README.md"
+license = { text = "GPL-2.0-or-later" }
+authors = [{ name = "Hugo Vazquez", email = "hugo.vazquez@jakarto.com" }]
+requires-python = ">=3.10,<3.13"
+# The library needs NumPy, SciPy and OpenCV. OpenCV comes in two variants that install the same
+# `cv2` module, so it is chosen with an extra: `headless` for servers and containers, `gui` for
+# the command-line tool's interactive corner check (`--check`).
+dependencies = [
+    "numpy==1.26.4",
+    "scipy==1.13.1",
+]
+
+[project.optional-dependencies]
+headless = ["opencv-python-headless==4.10.0.84"]
+gui = ["opencv-python==4.10.0.84"]
+cli = [
+    "typer>=0.9",
+    "tqdm>=4.60",
+    "loguru>=0.7",
+    "matplotlib>=3.7",
+]
+dev = [
+    "pytest>=8",
+]
+
+[project.urls]
+Source = "https://github.com/avular-robotics/py-OCamCalib"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pyocamcalib = ["checkpoints/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["slow: runs a full calibration (tens of seconds)"]
